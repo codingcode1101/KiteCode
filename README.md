@@ -11,6 +11,12 @@
 
 Built on [Pi](https://github.com/earendil-works/pi) & evolved from [helsome/tinycode](https://github.com/helsome/tinycode) · TypeScript (ESM) · Cross-platform (Windows / macOS / Linux)
 
+<br/>
+
+[![KiteCode Live Demo Preview](./docs/demo/kitecode-preview.gif)](https://github.com/codingcode1101/KiteCode/raw/main/docs/demo/kitecode-demo.mp4)
+
+<sub>Click the preview above to watch/download the full 1080p 50s demo video with ambient audio (<code>docs/demo/kitecode-demo.mp4</code>)</sub>
+
 </div>
 
 ---
