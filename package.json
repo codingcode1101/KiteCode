@@ -1,13 +1,14 @@
 {
-  "name": "tinycode",
+  "name": "kitecode",
   "version": "1.0.0",
-  "description": "A minimal but complete Coding Agent Harness — learn how coding agents work by reading one",
+  "description": "KiteCode — a controllable, observable Coding Agent Harness with resilience guards, /undo rollback, and offline benchmarks",
   "type": "module",
   "license": "MIT",
   "engines": {
     "node": ">=22.19"
   },
   "bin": {
+    "kitecode": "./dist/cli/index.js",
     "tinycode": "./dist/cli/index.js"
   },
   "scripts": {
@@ -16,7 +17,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "eval": "tsx evals/run-benchmark.ts"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "^0.84.3",

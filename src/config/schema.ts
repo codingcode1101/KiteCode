@@ -30,6 +30,24 @@ export const configSchema = z.object({
       maxToolResultChars: z.number().int().positive().optional(),
     })
     .optional(),
+  resilience: z
+    .object({
+      /** Max retries for transient LLM/network faults (429/5xx). */
+      maxRetries: z.number().int().min(0).max(10).optional(),
+      /** Base backoff delay in ms. */
+      baseDelayMs: z.number().int().positive().max(30000).optional(),
+      /** Max backoff delay in ms. */
+      maxDelayMs: z.number().int().positive().max(120000).optional(),
+      /** Max tool calls allowed within one user prompt run. */
+      maxToolCallsPerRun: z.number().int().positive().max(500).optional(),
+      /** Consecutive identical tool calls before tripping loop breaker. */
+      maxConsecutiveIdenticalCalls: z.number().int().min(2).max(20).optional(),
+      /** Optional hard ceiling on estimated context tokens per run. */
+      maxEstimatedTokensPerRun: z.number().int().positive().optional(),
+      /** Max cached entries in the read-only tool cache. */
+      toolCacheMaxEntries: z.number().int().positive().max(1000).optional(),
+    })
+    .optional(),
   mcpServers: z.record(mcpServerSchema).optional(),
 });
 

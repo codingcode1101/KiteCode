@@ -4,6 +4,7 @@ import { PermissionManager } from "../permissions/manager.js";
 import type { SessionManager } from "../session/manager.js";
 import { ToolRegistry } from "../tools/registry.js";
 import type { ContextManager, Summarizer } from "../context/manager.js";
+import type { RunGuard } from "../resilience/run-guard.js";
 
 /**
  * TinyCodeRuntime glues the Pi Agent loop to TinyCode's harness policies:
@@ -23,6 +24,7 @@ export interface RuntimeOptions {
   contextManager: ContextManager;
   summarize: Summarizer;
   session?: SessionManager;
+  runGuard?: RunGuard;
 }
 
 export class TinyCodeRuntime {
@@ -42,12 +44,17 @@ export class TinyCodeRuntime {
       },
       transformContext: options.contextManager.makeTransformContext(options.summarize),
       beforeToolCall: async ({ toolCall, args }) => {
-        const decision = await options.permissions.check(
-          toolCall.name,
-          (args ?? {}) as Record<string, unknown>,
-        );
+        const normalizedArgs = (args ?? {}) as Record<string, unknown>;
+        const decision = await options.permissions.check(toolCall.name, normalizedArgs);
         if (decision.action === "deny") {
           return { block: true, reason: `Permission denied: ${decision.reason}` };
+        }
+        if (options.runGuard) {
+          const estimatedTokens = options.contextManager.estimate(this.agent.state.messages);
+          const guard = options.runGuard.check(toolCall.name, normalizedArgs, estimatedTokens);
+          if (!guard.allow) {
+            return { block: true, reason: guard.reason };
+          }
         }
         return undefined;
       },
@@ -66,6 +73,7 @@ export class TinyCodeRuntime {
 
   /** Send one user message and run the loop to completion. */
   prompt(text: string): Promise<void> {
+    this.options.runGuard?.resetRun();
     return this.agent.prompt(text);
   }
 

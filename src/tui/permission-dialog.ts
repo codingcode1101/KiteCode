@@ -19,7 +19,7 @@ export function showPermissionDialog(
 ): Promise<PromptOutcome> {
   return new Promise<PromptOutcome>((resolve) => {
     const title = new Text(
-      `${bold(fg.brightYellow("Permission"))} ${fg.brightYellow("TinyCode wants to run:")}`,
+      `${bold(fg.brightYellow("Permission"))} ${fg.brightYellow("KiteCode wants to run:")}`,
     );
     const body = new Text(`  ${request.title}`);
     const detail =
@@ -45,17 +45,27 @@ export function showPermissionDialog(
     if (reason) box.addChild(reason);
     box.addChild(list);
 
+    // Box does not forward input by itself; delegate keystrokes to SelectList
+    // and request a repaint so arrow navigation and Enter work reliably.
+    (box as unknown as { handleInput: (data: string) => void }).handleInput = (data: string) => {
+      list.handleInput(data);
+      tui.requestRender();
+    };
+
     const handle = tui.showOverlay(box, {
       width: Math.min(72, Math.max(50, request.title.length + 12)),
       anchor: "center",
     });
     handle.focus();
+    tui.setFocus(list);
+    tui.requestRender();
 
     let settled = false;
     const finish = (outcome: PromptOutcome) => {
       if (settled) return;
       settled = true;
       handle.hide();
+      tui.requestRender();
       resolve(outcome);
     };
 

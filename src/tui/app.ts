@@ -17,6 +17,8 @@ import type { McpManager } from "../mcp/manager.js";
 import type { PermissionManager } from "../permissions/manager.js";
 import type { SessionManager } from "../session/manager.js";
 import type { SkillRegistry } from "../skills/registry.js";
+import type { FileCheckpointManager } from "../resilience/index.js";
+import type { TraceCollector } from "../telemetry/index.js";
 import { fg, dim, bold } from "./theme.js";
 import {
   TranscriptView,
@@ -35,14 +37,16 @@ export interface TuiAppDeps {
   skills: SkillRegistry;
   mcp?: McpManager;
   subAgents?: SubAgentManager;
+  telemetry?: TraceCollector;
+  checkpoints?: FileCheckpointManager;
   projectRoot: string;
   /** Shown when launch fell back to mock mode because no provider key exists. */
   onboarding?: string;
 }
 
 const BANNER = [
-  "TinyCode v1.0 — a minimal Coding Agent built on Pi",
-  `${fg.gray("Type a task, or /help for commands. Ctrl+C aborts/exits.")}`,
+  "KiteCode v1.0 — Controllable Coding Agent Harness (built on Pi)",
+  `${fg.gray("Type a task, or /help for commands (/trace, /undo). Ctrl+C aborts/exits.")}`,
 ];
 
 /**
@@ -105,16 +109,23 @@ export class TuiApp implements SlashContext {
       );
     }
 
-    // Slash-command autocomplete.
+    // Slash-command autocomplete (CombinedAutocompleteProvider prepends `/` itself).
     this.editor.setAutocompleteProvider(
       new CombinedAutocompleteProvider(
-        SLASH_COMMAND_NAMES.map((name) => ({ name: name!, description: "" })),
+        SLASH_COMMAND_NAMES.map((name) => ({ name: name!.replace(/^\//, ""), description: "" })),
         this.deps.projectRoot,
         null,
       ),
     );
 
-    this.deps.permissions.setPrompt((request) => showPermissionDialog(this.tui, request));
+    this.deps.permissions.setPrompt(async (request) => {
+      try {
+        return await showPermissionDialog(this.tui, request);
+      } finally {
+        this.tui.setFocus(this.editor);
+        this.tui.requestRender();
+      }
+    });
     this.runtimeImport.agent.subscribe(async (event: AgentEvent) => this.handleAgentEvent(event));
 
     this.tui.addInputListener((data) => this.handleGlobalKeys(data));
@@ -143,6 +154,12 @@ export class TuiApp implements SlashContext {
   }
   get subAgents() {
     return this.deps.subAgents;
+  }
+  get telemetry() {
+    return this.deps.telemetry;
+  }
+  get checkpoints() {
+    return this.deps.checkpoints;
   }
   get runtime() {
     return this.runtimeImport;
@@ -187,11 +204,12 @@ export class TuiApp implements SlashContext {
       dim("    Replies come from a scripted offline model, not a real LLM."),
       "",
       "To enable real models:",
-      "  1. Get an API key (openrouter.ai, anthropic.com, platform.openai.com, …)",
-      "  2. Add it to your shell profile, e.g.:",
-      '       export OPENROUTER_API_KEY="sk-or-v1-…"',
-      "     Other accepted names: ANTHROPIC_API_KEY, OPENAI_API_KEY, GROQ_API_KEY, …",
-      "  3. Restart tinycode — or run `tinycode --list-models` to verify.",
+      "  1. Get an API key (Alibaba Bailian / DeepSeek / OpenRouter / Anthropic / OpenAI)",
+      "  2. Set it in your shell, e.g.:",
+      '       $env:DASHSCOPE_API_KEY="sk-..."   # PowerShell (Alibaba Bailian)',
+      '       export DASHSCOPE_API_KEY="sk-..." # bash/zsh',
+      "     Other accepted names: ANTHROPIC_API_KEY, OPENAI_API_KEY, DEEPSEEK_API_KEY, …",
+      "  3. Restart kitecode — or run `kitecode --list-models` to verify.",
       "",
       dim("Startup detail:"),
       ...detail.split("\n").map((line) => dim(`  ${line}`)),

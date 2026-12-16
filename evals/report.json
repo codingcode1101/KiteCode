@@ -1,0 +1,98 @@
+{
+  "generatedAt": "2026-12-16T13:46:16.076Z",
+  "nodeVersion": "v24.19.0",
+  "platform": "win32 x64",
+  "summary": {
+    "passed": 7,
+    "total": 7,
+    "passRatePct": 100
+  },
+  "scenarios": [
+    {
+      "id": "bugfix-e2e",
+      "category": "end-to-end",
+      "passed": true,
+      "durationMs": 252,
+      "metrics": {
+        "toolCalls": 4,
+        "otlpSpans": 5,
+        "fixtureFixed": true
+      },
+      "summary": "4-step bash→read→edit→bash loop fixed broken fixture and emitted 5 OTLP spans"
+    },
+    {
+      "id": "transient-429-recovery",
+      "category": "resilience",
+      "passed": true,
+      "durationMs": 1,
+      "metrics": {
+        "injectedFaults": 3,
+        "retries": 3,
+        "recovered": 1,
+        "backoffScheduleMs": "150→300→600"
+      },
+      "summary": "Recovered from 2×429 + 1×503 transient faults via exponential backoff (150→300→600 ms)"
+    },
+    {
+      "id": "loop-guard-breaker",
+      "category": "resilience",
+      "passed": true,
+      "durationMs": 18,
+      "metrics": {
+        "loopBreaks": 1,
+        "blockedCalls": 1
+      },
+      "summary": "Tripped loop_breaker on 3rd consecutive identical read() and steered model to terminate"
+    },
+    {
+      "id": "readonly-cache-invalidation",
+      "category": "efficiency",
+      "passed": true,
+      "durationMs": 13,
+      "metrics": {
+        "cacheHits": 2,
+        "cacheMisses": 3,
+        "invalidations": 1,
+        "savedChars": 4760,
+        "freshAfterEdit": true
+      },
+      "summary": "Served 2 cached reads (4760 chars saved), invalidated on edit, zero stale reads"
+    },
+    {
+      "id": "security-boundary-and-deny",
+      "category": "safety",
+      "passed": true,
+      "durationMs": 4,
+      "metrics": {
+        "hardDenyUnderAutoMode": true,
+        "workspaceEscapeBlocked": true
+      },
+      "summary": "Hard-denied catastrophic `rm -rf /` even in auto mode and blocked `../` workspace escape"
+    },
+    {
+      "id": "context-compaction-efficiency",
+      "category": "efficiency",
+      "passed": true,
+      "durationMs": 0,
+      "metrics": {
+        "beforeMessages": 12,
+        "afterMessages": 5,
+        "beforeTokensEst": 4892,
+        "afterTokensEst": 1691,
+        "reductionPct": 65.4
+      },
+      "summary": "Compacted 12→5 msgs (~4892→~1691 tokens, -65.4%)"
+    },
+    {
+      "id": "checkpoint-undo-rollback",
+      "category": "safety",
+      "passed": true,
+      "durationMs": 9,
+      "metrics": {
+        "undoneCreatedFile": true,
+        "restoredEditedFile": true
+      },
+      "summary": "LIFO /undo deleted newly created file and restored edited file to exact pre-edit bytes"
+    }
+  ]
+}

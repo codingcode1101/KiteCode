@@ -1,11 +1,74 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "@earendil-works/pi-ai";
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import { resolveWorkspacePath } from "./paths.js";
 
 const MAX_CAPTURE_CHARS = 100_000;
 const DEFAULT_TIMEOUT_MS = 120_000;
 const MAX_TIMEOUT_MS = 600_000;
+
+/**
+ * Resolve a usable bash executable across platforms.
+ * On Windows, `PATH` often resolves `bash` to the WSL relay (`System32\bash.exe`),
+ * which fails when no default WSL distro is installed. Prefer Git Bash when present,
+ * or allow explicit override via `TINYCODE_SHELL`.
+ */
+export function resolveBashExecutable(
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  existsSync: (p: string) => boolean = fs.existsSync,
+): string {
+  if (env.TINYCODE_SHELL && env.TINYCODE_SHELL.trim().length > 0) {
+    return env.TINYCODE_SHELL.trim();
+  }
+  if (platform !== "win32") return "bash";
+
+  const candidates: string[] = [];
+  if (env.GIT_BASH_PATH) candidates.push(env.GIT_BASH_PATH);
+  const roots = [
+    env.PROGRAMFILES,
+    env["PROGRAMFILES(X86)"],
+    env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, "Programs") : undefined,
+    "C:\\Program Files",
+    "C:\\Program Files (x86)",
+  ].filter((v): v is string => Boolean(v));
+
+  for (const base of roots) {
+    candidates.push(path.join(base, "Git", "bin", "bash.exe"));
+    candidates.push(path.join(base, "Git", "usr", "bin", "bash.exe"));
+  }
+
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+  return "bash";
+}
+
+function terminateChildTree(child: ChildProcess, force: boolean): void {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  if (process.platform === "win32" && child.pid !== undefined) {
+    // Windows `child.kill()` only signals the immediate process, leaving
+    // grandchild processes (e.g. `sleep`) holding directory handles.
+    const args = ["/pid", String(child.pid), "/T"];
+    if (force) args.push("/F");
+    const killer = spawn("taskkill", args, { stdio: "ignore", windowsHide: true });
+    killer.on("error", () => {
+      try {
+        child.kill(force ? "SIGKILL" : "SIGTERM");
+      } catch {
+        // Process already exited.
+      }
+    });
+    return;
+  }
+  try {
+    child.kill(force ? "SIGKILL" : "SIGTERM");
+  } catch {
+    // Process already exited.
+  }
+}
 
 const bashSchema = Type.Object({
   command: Type.String({ description: "Shell command to execute" }),
@@ -80,27 +143,31 @@ export function createBashTool(projectRoot: string): AgentTool<typeof bashSchema
       const stderr = new Capture(MAX_CAPTURE_CHARS);
       const startedAt = Date.now();
 
-      const child = spawn("bash", ["-c", params.command], {
+      const shell = resolveBashExecutable();
+      const child = spawn(shell, ["-c", params.command], {
         cwd: cwdAbsolute,
         env: process.env,
         stdio: ["ignore", "pipe", "pipe"],
+        windowsHide: true,
       });
 
       let settled = false;
       let timedOut = false;
       const escalate = () => {
         setTimeout(() => {
-          if (!settled && child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+          if (!settled && child.exitCode === null && child.signalCode === null) {
+            terminateChildTree(child, true);
+          }
         }, 2000).unref();
       };
       const timer = setTimeout(() => {
         timedOut = true;
-        child.kill("SIGTERM");
+        terminateChildTree(child, process.platform === "win32");
         escalate();
       }, timeoutMs);
 
       const abortListener = () => {
-        child.kill("SIGTERM");
+        terminateChildTree(child, process.platform === "win32");
         escalate();
       };
       signal?.addEventListener("abort", abortListener, { once: true });

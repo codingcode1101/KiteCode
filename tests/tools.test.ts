@@ -17,7 +17,7 @@ import type { TextContent, ImageContent } from "@earendil-works/pi-ai";
 import { createReadTool } from "../src/tools/read.js";
 import { createWriteTool } from "../src/tools/write.js";
 import { createEditTool } from "../src/tools/edit.js";
-import { createBashTool } from "../src/tools/bash.js";
+import { createBashTool, resolveBashExecutable } from "../src/tools/bash.js";
 import { createGrepTool } from "../src/tools/grep.js";
 import { createFindTool } from "../src/tools/find.js";
 import { createLsTool } from "../src/tools/ls.js";
@@ -161,6 +161,20 @@ describe("bash tool", () => {
   it("rejects cwd outside the project", async () => {
     const tool = createBashTool(root);
     await expect(tool.execute("b5", { command: "true", cwd: "/etc" })).rejects.toThrow(/escapes project|outside project/i);
+  });
+
+  it("resolves shell cleanly across platforms and respects TINYCODE_SHELL", () => {
+    expect(resolveBashExecutable("linux", {}, () => false)).toBe("bash");
+    expect(resolveBashExecutable("win32", { TINYCODE_SHELL: "D:\\custom\\bash.exe" }, () => false)).toBe(
+      "D:\\custom\\bash.exe",
+    );
+    expect(
+      resolveBashExecutable(
+        "win32",
+        { PROGRAMFILES: "C:\\Program Files" },
+        (p) => p === path.join("C:\\Program Files", "Git", "bin", "bash.exe"),
+      ),
+    ).toBe(path.join("C:\\Program Files", "Git", "bin", "bash.exe"));
   });
 });
 

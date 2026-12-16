@@ -35,6 +35,111 @@ export class ModelRegistry {
 
   constructor() {
     this.models = builtinModels();
+    this.registerDashScopeProvider();
+  }
+
+  /**
+   * Register Alibaba Cloud Bailian (DashScope) OpenAI-compatible provider so
+   * users can run `qwen-plus` / `qwen-max` / `qwen3-coder-plus` directly with
+   * `DASHSCOPE_API_KEY`.
+   */
+  private registerDashScopeProvider(): void {
+    const base = this.models.getProvider("qwen-token-plan-cn") ?? this.models.getProvider("deepseek");
+    if (!base) return;
+
+    const baseUrl =
+      process.env.DASHSCOPE_BASE_URL?.trim() || "https://dashscope.aliyuncs.com/compatible-mode/v1";
+    const compat = {
+      thinkingFormat: "qwen" as const,
+      supportsDeveloperRole: false,
+      supportsStore: false,
+      supportsReasoningEffort: false,
+    };
+    const zeroCost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+
+    const dashscopeModels: Model<any>[] = [
+      {
+        id: "qwen-plus",
+        name: "Qwen Plus (Bailian)",
+        api: "openai-completions",
+        provider: "dashscope",
+        baseUrl,
+        compat,
+        reasoning: false,
+        input: ["text"],
+        cost: zeroCost,
+        contextWindow: 131072,
+        maxTokens: 16384,
+      },
+      {
+        id: "qwen3-coder-plus",
+        name: "Qwen3 Coder Plus (Bailian)",
+        api: "openai-completions",
+        provider: "dashscope",
+        baseUrl,
+        compat,
+        reasoning: false,
+        input: ["text"],
+        cost: zeroCost,
+        contextWindow: 262144,
+        maxTokens: 16384,
+      },
+      {
+        id: "qwen-max",
+        name: "Qwen Max (Bailian)",
+        api: "openai-completions",
+        provider: "dashscope",
+        baseUrl,
+        compat,
+        reasoning: false,
+        input: ["text"],
+        cost: zeroCost,
+        contextWindow: 131072,
+        maxTokens: 16384,
+      },
+      {
+        id: "qwen-turbo",
+        name: "Qwen Turbo (Bailian)",
+        api: "openai-completions",
+        provider: "dashscope",
+        baseUrl,
+        compat,
+        reasoning: false,
+        input: ["text"],
+        cost: zeroCost,
+        contextWindow: 131072,
+        maxTokens: 8192,
+      },
+    ];
+
+    this.models.setProvider({
+      id: "dashscope",
+      name: "Alibaba Bailian (DashScope)",
+      baseUrl,
+      auth: {
+        apiKey: {
+          name: "Alibaba Bailian API Key (DASHSCOPE_API_KEY)",
+          login: async () => {
+            throw new Error("Set DASHSCOPE_API_KEY in your environment.");
+          },
+          resolve: async ({ ctx, credential, signal }) => {
+            signal.throwIfAborted();
+            if (credential?.key) {
+              return { auth: { apiKey: credential.key }, env: credential.env, source: "stored credential" };
+            }
+            const value = await ctx.env("DASHSCOPE_API_KEY");
+            signal.throwIfAborted();
+            if (value) {
+              return { auth: { apiKey: value }, source: "DASHSCOPE_API_KEY" };
+            }
+            return undefined;
+          },
+        },
+      },
+      getModels: () => dashscopeModels,
+      stream: base.stream,
+      streamSimple: base.streamSimple,
+    });
   }
 
   /**
@@ -50,7 +155,7 @@ export class ModelRegistry {
     if (!this.mock) {
       this.mock = fauxProvider({
         provider: "mock",
-        models: [{ id: "tinycode-mock", name: "TinyCode Mock" }],
+        models: [{ id: "kitecode-mock", name: "KiteCode Mock" }],
       });
       this.models.setProvider(this.mock.provider);
     }
@@ -58,7 +163,7 @@ export class ModelRegistry {
     // scripting; tests override this via setResponses.
     this.mock.setResponses([
       fauxAssistantMessage(
-        "[TinyCode mock model] No real provider is configured. Set ANTHROPIC_API_KEY / OPENAI_API_KEY " +
+        "[KiteCode mock model] No real provider is configured. Set DASHSCOPE_API_KEY / ANTHROPIC_API_KEY / OPENAI_API_KEY " +
           "or choose a model in .tinycode/config.json to talk to a real LLM.",
       ),
     ]);
@@ -107,9 +212,9 @@ export class ModelRegistry {
 
     throw new ModelNotConfiguredError(
       "No API key found for any supported provider.\n" +
-        "Set one of ANTHROPIC_API_KEY, OPENAI_API_KEY, GROQ_API_KEY, ... in your environment,\n" +
+        "Set one of DASHSCOPE_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY, DEEPSEEK_API_KEY, ... in your environment,\n" +
         `or set {"provider": "...", "model": "..."} in .tinycode/config.json,\n` +
-        `or run with a scripted offline model via TINYCODE_MODEL=mock.`,
+        `or run with a scripted offline model via KITECODE_MODEL=mock (or TINYCODE_MODEL=mock).`,
     );
   }
 

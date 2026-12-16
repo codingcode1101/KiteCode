@@ -69,7 +69,7 @@ describe("slash commands", () => {
     const lines = await executeSlashCommand("/status", context);
     const text = lines.join("\n");
     expect(text).toContain(`project root : ${projectRoot}`);
-    expect(text).toContain("model        : mock/tinycode-mock");
+    expect(text).toContain("model        : mock/kitecode-mock");
     expect(text).toContain("permissions  : mode=auto");
     expect(text).toContain("tools        : read");
   });
@@ -150,7 +150,7 @@ describe("CLI smoke (built dist)", () => {
   }
 
   it("--version prints the version", () => {
-    expect(run(["--version"])).toMatch(/^tinycode \d+\.\d+\.\d+/);
+    expect(run(["--version"])).toMatch(/^kitecode \d+\.\d+\.\d+/);
   });
 
   it("--help prints usage with all documented flags", () => {
@@ -162,7 +162,7 @@ describe("CLI smoke (built dist)", () => {
 
   it("-p runs one-shot with the mock model", () => {
     const out = run(["-p", "describe this project"], { env: { TINYCODE_MODEL: "mock" }, cwd: os.tmpdir() });
-    expect(out).toContain("TinyCode mock model");
+    expect(out).toContain("KiteCode mock model");
   });
 
   it("errors gracefully without any API key or mock", () => {
@@ -171,7 +171,9 @@ describe("CLI smoke (built dist)", () => {
       run(["-p", "hello"], {
         cwd: os.tmpdir(),
         env: {
+          KITECODE_MODEL: "",
           TINYCODE_MODEL: "",
+          DASHSCOPE_API_KEY: "",
           ANTHROPIC_API_KEY: "",
           OPENAI_API_KEY: "",
           GROQ_API_KEY: "",

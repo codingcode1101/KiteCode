@@ -27,6 +27,14 @@ import { McpManager } from "./mcp/manager.js";
 import { registerMcpTools } from "./mcp/adapter.js";
 import { ModelRegistry, type ModelRef } from "./model/registry.js";
 import { sessionsDir } from "./config/loader.js";
+import {
+  createRetryingStreamFn,
+  FileCheckpointManager,
+  ReadOnlyToolCache,
+  RunGuard,
+  type RetryingStreamHandle,
+} from "./resilience/index.js";
+import { TraceCollector } from "./telemetry/index.js";
 
 const COMPACTION_SYSTEM_PROMPT =
   "You summarize coding-agent conversations. Produce a dense handoff note: the user's goal, " +
@@ -60,6 +68,13 @@ export interface Harness {
   skills: SkillRegistry;
   mcp?: McpManager;
   subAgents?: SubAgentManager;
+  resilience: {
+    retry: RetryingStreamHandle;
+    guard: RunGuard;
+    cache: ReadOnlyToolCache;
+    checkpoints: FileCheckpointManager;
+  };
+  telemetry: TraceCollector;
   shutdown(): Promise<void>;
 }
 
@@ -70,8 +85,9 @@ export async function bootstrapHarness(options: BootstrapOptions): Promise<Harne
   // Sensible default: full 32k+ model limits trip prepaid-credit preflight
   // checks (OpenRouter 402). Override via config.maxOutputTokens.
   models.setMaxOutputTokens(config.maxOutputTokens ?? 16384);
-  const wantMock = options.mock === true || process.env.TINYCODE_MODEL === "mock";
-  if (wantMock || (!options.modelRef && !config.provider && !config.model && process.env.TINYCODE_MODEL === "mock")) {
+  const envModel = process.env.KITECODE_MODEL ?? process.env.TINYCODE_MODEL;
+  const wantMock = options.mock === true || envModel === "mock";
+  if (wantMock || (!options.modelRef && !config.provider && !config.model && envModel === "mock")) {
     models.enableMock();
   }
   const modelRef: ModelRef = {
@@ -112,6 +128,24 @@ export async function bootstrapHarness(options: BootstrapOptions): Promise<Harne
     }
   }
 
+  // Resilience: retryable stream, per-run loop/budget guard, read-only tool cache
+  const retry = createRetryingStreamFn(models.streamFn, {
+    maxRetries: config.resilience?.maxRetries,
+    baseDelayMs: config.resilience?.baseDelayMs,
+    maxDelayMs: config.resilience?.maxDelayMs,
+  });
+  const runGuard = new RunGuard({
+    maxToolCallsPerRun: config.resilience?.maxToolCallsPerRun,
+    maxConsecutiveIdenticalCalls: config.resilience?.maxConsecutiveIdenticalCalls,
+    maxEstimatedTokensPerRun: config.resilience?.maxEstimatedTokensPerRun,
+  });
+  const toolCache = new ReadOnlyToolCache({
+    maxEntries: config.resilience?.toolCacheMaxEntries,
+  });
+  const checkpoints = new FileCheckpointManager(projectRoot, {
+    onMutate: () => toolCache.invalidateAll(),
+  });
+
   // Tools
   const tools = new ToolRegistry();
   for (const factory of [
@@ -123,7 +157,7 @@ export async function bootstrapHarness(options: BootstrapOptions): Promise<Harne
     createFindTool,
     createLsTool,
   ] as ((root: string) => AgentTool)[]) {
-    tools.register(factory(projectRoot));
+    tools.register(toolCache.wrap(checkpoints.wrap(factory(projectRoot))));
   }
   tools.register(createLoadSkillTool(skills));
 
@@ -137,7 +171,7 @@ export async function bootstrapHarness(options: BootstrapOptions): Promise<Harne
   const subAgents = new SubAgentManager({
     projectRoot,
     model,
-    streamFn: models.streamFn,
+    streamFn: retry.streamFn,
     workerTools,
     maxConcurrent: 3,
   });
@@ -167,12 +201,27 @@ export async function bootstrapHarness(options: BootstrapOptions): Promise<Harne
     projectRoot,
     systemPrompt,
     model,
-    streamFn: models.streamFn,
+    streamFn: retry.streamFn,
     tools,
     permissions,
     contextManager,
     summarize,
     session,
+    runGuard,
+  });
+
+  // Telemetry: structured run/tool spans + delta resilience metrics
+  const telemetry = new TraceCollector(
+    {
+      getRetryStats: () => retry.getStats(),
+      getGuardStats: () => runGuard.getStats(),
+      getCacheStats: () => toolCache.getStats(),
+      getEstimatedTokens: () => contextManager.estimate(runtime.agent.state.messages),
+    },
+    path.join(path.dirname(sessionsDir()), "telemetry", "traces.jsonl"),
+  );
+  runtime.agent.subscribe((event) => {
+    telemetry.handleEvent(event);
   });
 
   // Resume an attached session into the live transcript.
@@ -196,6 +245,13 @@ export async function bootstrapHarness(options: BootstrapOptions): Promise<Harne
     skills,
     mcp,
     subAgents,
+    resilience: {
+      retry,
+      guard: runGuard,
+      cache: toolCache,
+      checkpoints,
+    },
+    telemetry,
     async shutdown() {
       await mcp?.shutdown();
       await subAgents.shutdown();

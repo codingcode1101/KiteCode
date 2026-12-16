@@ -1,209 +1,149 @@
 <div align="center">
 
-# TinyCode
+# KiteCode
 
-**A minimal but complete Coding Agent Harness — the readable way to learn how coding agents actually work.**
+**A controllable, observable terminal Coding Agent Harness — with resilience guards, `/undo` checkpoint rollback, OTLP tracing, and offline benchmarks.**
 
-[![CI](https://github.com/helsome/tinycode/actions/workflows/ci.yml/badge.svg)](https://github.com/helsome/tinycode/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![Node](https://img.shields.io/badge/node-%E2%89%A522.19-brightgreen)](./package.json)
-[![Tests](https://img.shields.io/badge/tests-115%20passing-success)](./tests)
+[![Tests](https://img.shields.io/badge/tests-160%20passing-success)](./tests)
+[![Benchmark](https://img.shields.io/badge/offline%20eval-7%2F7%20(100%25)-brightgreen)](./evals/BENCHMARK_REPORT.md)
 
-Built on [Pi](https://github.com/earendil-works/pi) · TypeScript · ESM · ~6k lines, every one meant to be read.
+Built on [Pi](https://github.com/earendil-works/pi) & evolved from [helsome/tinycode](https://github.com/helsome/tinycode) · TypeScript (ESM) · Cross-platform (Windows / macOS / Linux)
 
 </div>
 
 ---
 
-Most coding agents are products: hundreds of thousands of lines, closed or sprawling, impossible
-to hold in your head. TinyCode is the opposite — a **complete agent harness you can finish
-reading in an afternoon**, with every subsystem a production agent has:
+## Why KiteCode?
 
-```
-Model  +  Agent Loop  +  Tools  +  Permissions  +  Session
-+  Context Engineering  +  Skills  +  MCP  +  Sub-Agents  +  TUI
-```
-
-It runs real tasks against real LLM providers — and because it is built on
-[Pi](https://github.com/earendil-works/pi)'s runtime (`pi-agent-core`, `pi-ai`, `pi-tui`),
-none of the code is scaffolding theater. The loop streams, tools execute, sessions persist.
-
-## Demo
+Most coding agents are either thin prompt wrappers or opaque monoliths. **KiteCode** keeps the harness small, readable, and strictly controllable — closing a **4-stage production safety & observability loop** around the Pi agent runtime:
 
 ```text
-$ tinycode
-┌──────────────────────────────────────────────────────────┐
-│ TinyCode v1.0 — a minimal Coding Agent built on Pi       │
-│                                                          │
-│ ❯ you                                                    │
-│   why do the tests fail?                                 │
-│                                                          │
-│ ● bash npm test                                          │
-│   ✗ exit 1 · 2.4s                                        │
-│                                                          │
-│ ● edit src/math.ts                                       │
-│   ✓ +1 -1                                                │
-│   - return a - b                                         │
-│   + return a + b                                         │
-│                                                          │
-│ ● bash npm test                                          │
-│   ✓ exit 0 · 1.9s                                        │
-│                                                          │
-│ Fixed: add() subtracted instead of adding. Tests pass.   │
-├──────────────────────────────────────────────────────────┤
-│ ◐ thinking…                                              │
-│ > _                                                      │
-│ ● ready · anthropic/claude-sonnet-4 tinycode · ctx ~12k  │
-└──────────────────────────────────────────────────────────┘
+  [1. Pre-execution]  Permission Gate + Hard DENY + realpath Symlink Guard
+          │
+          ▼
+  [2. In-execution]   429/5xx Backoff + RunGuard Loop/Budget Breaker + Read-Only LRU Cache
+          │
+          ▼
+  [3. Post-execution] Pre-write File Checkpoints + LIFO `/undo` Rollback (Cache-Invalidating)
+          │
+          ▼
+  [4. Observability]  Redacted JSONL Trace + OTLP Span Export + `/trace` + 7-Scenario Benchmark
 ```
 
-## How it compares
+---
 
-TinyCode does not compete with production agents on features — it competes on
-**being understandable**. If you have ever wanted to know what happens between your
-prompt and `rm -rf`, this table is for you.
+## Verified Engineering Metrics
 
-| Project | Language | Source | Positioning | Readable as a first agent? |
-|---|---|---|---|---|
-| **TinyCode** | TypeScript | MIT | Complete learning harness | ✅ ~6k lines, guided tour in README + ARCHITECTURE |
-| Claude Code | TypeScript* | ✗ proprietary | Production agent product | ✗ |
-| OpenAI Codex CLI | Rust | OSS | Production agent CLI | ⚠️ large |
-| OpenCode | TS + Go | OSS | Production agent IDE/CLI | ⚠️ multi-process |
-| Gemini CLI | TypeScript | Apache-2.0 | Production agent CLI | ⚠️ large |
-| Aider | Python | Apache-2.0 | AI pair programmer (git-centric) | ⚠️ different architecture |
-| pi coding-agent | TypeScript | OSS | Full-featured agent + SDK on Pi | ✅ great next step after TinyCode |
-| MiniCode | TypeScript | OSS | Educational mini agent | ✅ similar spirit |
+All metrics below are reproduced offline via `npm test` and `npm run eval` (zero API cost):
 
-<sub>* Claude Code ships minified; internals are inferred from behavior.</sub>
+| Metric / Scenario | Verified Result | Evidence |
+| :--- | :--- | :--- |
+| **Automated Test Suite** | **160 passed / 0 failed** (unit, E2E, fault-injection, real stdio MCP, CLI smoke) | `npm test` |
+| **Offline Benchmark Suite** | **7/7 (100% PASS)** | [evals/BENCHMARK_REPORT.md](./evals/BENCHMARK_REPORT.md) |
+| **429 / 503 Transient Fault Recovery** | **100% recovered** (2×429 + 1×503 via exponential backoff + Equal Jitter `150→300→600 ms`) | `src/resilience/retry.ts` |
+| **Loop Guard & Budget Circuit Breaker** | Trips `loop_breaker` on 3rd consecutive identical tool call (canonicalized args) | `src/resilience/run-guard.ts` |
+| **Read-Only Tool Cache & Write Invalidation** | **4,760 chars saved** on repeated reads; immediate invalidation on `edit`/`write`/`bash` (0 stale reads) | `src/resilience/tool-cache.ts` |
+| **Context Compaction Efficiency** | **-65.4% tokens** (12→5 messages, ~4,892→~1,691 est. tokens) | `src/context/manager.ts` |
+| **LIFO `/undo` Checkpoint Rollback** | Restores edited files to exact pre-edit bytes & deletes newly created files, clearing read cache | `src/resilience/checkpoint.ts` |
+| **Cross-Platform Windows Execution** | Auto-detects Git Bash (avoiding broken WSL stubs) + `taskkill /T /F` process-tree cleanup | `src/tools/bash.ts` |
 
-**What TinyCode has that most tutorials don't:** permissions with a real approval dialog,
-resumable JSONL sessions, context compaction, progressive-disclosure skills, live MCP
-integration, supervised read-only sub-agents — all wired to a streaming TUI, all tested
-offline against a scripted model.
+---
 
-## Quick start
+## Core Architecture
+
+```text
+                 KiteCode TUI  (src/tui)
+                      │
+                      ▼
+             KiteCode Runtime  (src/agent/runtime.ts)
+   ┌──────────────┬───┴──────────┬──────────────┬──────────────┐
+   ▼              ▼              ▼              ▼              ▼
+Permissions   Resilience     Checkpoints    Telemetry       Context
+(Hard DENY)  (Retry/Guard/   (Pre-write     (JSONL + OTLP  (Head+Tail
+             LRU Cache)      /undo LIFO)    /trace)        Compaction)
+                  │
+                  ▼
+         Pi Agent Core  (@earendil-works/pi-agent-core)
+                  │
+        ┌─────────┴──────────┐
+        ▼                    ▼
+     Models                Tools  (src/tools/registry.ts)
+ (DashScope / OpenAI /       ├── 7 Built-in (read/write/edit/bash/grep/find/ls)
+  Anthropic / DeepSeek /     ├── Progressive Skills (load_skill)
+  Mock)                      ├── Stdio MCP Servers (fault-isolated)
+                             └── Read-Only Sub-Agents (max 3 concurrent)
+```
+
+---
+
+## Quick Start
+
+### 1. Install & Build
 
 ```bash
-git clone https://github.com/helsome/tinycode.git
-cd tinycode && npm install && npm run build
+git clone https://github.com/codingcode1101/KiteCode.git
+cd KiteCode
+npm install
+npm run build
 ```
+
+### 2. Run Offline (Zero API Key)
 
 ```bash
-npm run dev                                  # full-screen terminal agent
-ANTHROPIC_API_KEY=sk-… npm run dev           # e.g. Anthropic — keys come from env only
-TINYCODE_MODEL=mock npm run dev              # offline: scripted mock model, zero setup
-tinycode -p "describe this project"          # one-shot mode (read-only by default)
-tinycode -p "refactor x" --permission-mode auto   # explicit opt-in to unattended writes
+# Run full test suite (160 tests) and 7-scenario offline benchmark
+npm test
+npm run eval
+
+# Launch interactive TUI in scripted mock mode
+KITECODE_MODEL=mock npm run dev
 ```
 
-> **No key yet?** TinyCode still starts: it launches in MOCK mode and shows a setup panel
-> with exact steps (export a key → restart). Nothing to configure upfront.
+### 3. Run with Real LLMs (Alibaba Bailian / DeepSeek / OpenAI / Anthropic)
 
-> **Non-interactive safety:** `-p` runs headless — there is no approval dialog. ASK-level
-> operations are therefore **denied** unless you explicitly pass `--permission-mode auto`
-> (or set `TINYCODE_PERMISSION_MODE=auto`). Read-only commands run normally.
+**PowerShell (Windows) — Alibaba Cloud Bailian (`dashscope`):**
 
-Supported providers include Anthropic, OpenAI, Groq, DeepSeek, Mistral, OpenRouter,
-Google and [more](https://github.com/earendil-works/pi) — everything Pi's catalog covers.
-
-## Features
-
-- **7 built-in tools** — `read` (windowed, line-numbered), `write`, `edit` (exact-match with
-  diff preview), `bash` (timeout, abort, output capping), `grep`, `find`, `ls` — plus
-  `load_skill` and four sub-agent tools through one registry.
-- **Streaming TUI** — tokens render live; tool calls show `● bash npm test → ✓ exit 0 · 2.4s`;
-  edits show `+12 -3` diffs.
-- **Permissions** — reads inside the project flow freely; writes, installs and dangerous shell
-  commands open an approval dialog (*Allow once / Always allow this pattern / Deny*).
-  A heuristic classifier routes `npm test` vs `rm -rf` vs `curl … | sh`.
-- **Sessions** — every interactive launch owns a live session (append-only JSONL under
-  `~/.tinycode/sessions`). Resume with `--continue` (newest session *of the current
-  directory only*), `--session <id>` or `/resume`; `/new` starts fresh at any time.
-- **Context engineering** — oversized tool results truncate head+tail with full output saved
-  as artifacts; past a token budget, old turns compact into a `<conversation-summary>`
-  while recent messages stay verbatim.
-- **Project memory** — `TINY.md` in the repo root joins the system prompt
-  (`AGENTS.md`/`CLAUDE.md` honored too).
-- **Skills** — `.tinycode/skills/<name>/SKILL.md`; only names/descriptions enter the prompt,
-  bodies load on demand via `load_skill`.
-- **MCP** — stdio servers from `.tinycode/config.json` connect at startup; their tools merge
-  into the same registry. One broken server never takes the app down.
-- **Sub-agents** — up to 3 read-only workers with independent contexts and aborts;
-  `spawn_agent` / `wait_agent` / `list_agents` / `close_agent`.
-- **Slash commands** — `/help /new /clear /resume /sessions /model /skills /mcp /agents
-  /compact /status /exit`.
-
-## Configuration
-
-`.tinycode/config.json` (all keys optional):
-
-```json
-{
-  "provider": "openrouter",
-  "model": "anthropic/claude-haiku-4.5",
-  "maxOutputTokens": 16384,
-  "permissionMode": "ask",
-  "context": { "compactAboveTokens": 80000, "keepRecentMessages": 12 },
-  "mcpServers": {
-    "example": { "command": "node", "args": ["server.js"] }
-  }
-}
+```powershell
+$env:DASHSCOPE_API_KEY="sk-..."
+node dist/cli/index.js -m dashscope/qwen-plus
+# Or for coding-focused tasks:
+node dist/cli/index.js -m dashscope/qwen3-coder-plus
 ```
 
-Environment: provider API keys, `TINYCODE_MODEL=provider/model` (or `mock`),
-`TINYCODE_PERMISSION_MODE=ask|auto`, `TINYCODE_HOME` (data-dir redirect used by tests).
-
-## Security notes
-
-TinyCode's permission system is an **approval layer + workspace path guard, not an OS sandbox**:
-
-- File tools enforce the project boundary with symlink-aware canonicalization (`realpath`
-  both sides), so `link -> /etc/hosts` cannot be used to escape the workspace.
-- Shell commands pass a risk classifier plus the same approval flow; they are not confined —
-  an approved `bash` call can do anything your user can.
-- Running genuinely untrusted code/tasks requires an external sandbox (container, VM).
-- **API keys live in environment variables only.** `.gitignore` already excludes
-  `.env*`, `*.key`, `*.pem` and `.tinycode/*.local.json`; if a secret-looking field
-  appears in `.tinycode/config.json` (which is meant to be committed), startup prints
-  a loud warning.
-
-## Documentation
-
-| Doc | Contents |
-|---|---|
-| [ARCHITECTURE.md](./ARCHITECTURE.md) | The map: modules, data flow, what comes from Pi vs TinyCode |
-| `src/agent/runtime.ts` | Start here — how the Pi `Agent` gets its policies (~100 lines) |
-| `tests/harness.e2e.test.ts` | The whole story as one executable scenario |
-
-## Testing
-
-Fully offline — no API key needed, ever:
+**macOS / Linux:**
 
 ```bash
-npm test            # 115 tests: unit, integration, E2E harness, TUI, CLI smoke
-npm run typecheck   # strict TypeScript
-npm run lint        # eslint
-npm run build       # tsc → dist/
+export DASHSCOPE_API_KEY="sk-..."   # or ANTHROPIC_API_KEY / OPENAI_API_KEY / DEEPSEEK_API_KEY
+node dist/cli/index.js -m dashscope/qwen-plus
 ```
 
-The flagship test scripts a deterministic mock model that drives the **real** agent loop
-through `bash → read → edit → bash → final` to fix a deliberately broken fixture project,
-then asserts the fixture's tests pass and the session file is complete. An MCP integration
-test spawns a genuine stdio server process. CI runs the same gates on Node 22 and 24.
+---
 
-## Contributing
+## Slash Commands
 
-Issues and PRs welcome. The bar for new code is the one the project already sets:
-small modules, explicit boundaries, tests that run without network access.
-If a feature needs more than ~300 lines to explain, it probably belongs in a layer below.
+| Command | Description |
+| :--- | :--- |
+| `/trace` | Show latest run `traceId`, latency, tool span waterfall, retry/cache/guard metrics |
+| `/undo` / `/undo list` | Revert the latest agent file edit/write (LIFO) or inspect the checkpoint stack |
+| `/status` | Inspect active model, estimated context tokens, permissions, tools, and session ID |
+| `/compact` | Manually summarize older turns into `<conversation-summary>` to reclaim context |
+| `/sessions` / `/resume [id]` / `/new` | Manage per-directory append-only JSONL sessions |
+| `/skills` / `/mcp` / `/agents` | Inspect loaded skills, MCP server statuses, and active read-only sub-agents |
 
-## Acknowledgements
+---
 
-- [Pi](https://github.com/earendil-works/pi) by Earendil — runtime foundation and the best
-  reference implementation of a modern coding agent.
-- [MiniCode](https://github.com/LiuMengxuan04/MiniCode) — inspiration for the
-  *learn-by-building-a-harness* format.
+## Key Additions Over Upstream `tinycode`
 
-## License
+1. **Cross-Platform Windows Shell & Process Tree Cleanup** (`src/tools/bash.ts`): Avoids broken `System32\bash.exe` WSL stubs by auto-detecting Git Bash (overridable via `TINYCODE_SHELL`), and terminates timed-out/aborted grandchild processes cleanly via `taskkill /T /F`.
+2. **Resilience Layer** (`src/resilience/`): `createRetryingStreamFn` (429/5xx exponential backoff + Equal Jitter + `Retry-After` + `AbortSignal`), `RunGuard` (canonical-args loop breaker + tool/token budgets), and `ReadOnlyToolCache` (bounded LRU with automatic write invalidation).
+3. **Checkpoint & `/undo` Rollback** (`src/resilience/checkpoint.ts`): Captures pre-mutation file snapshots on `write`/`edit` and supports LIFO `/undo` with automatic cache invalidation.
+4. **Structured Telemetry & Offline Benchmark** (`src/telemetry/`, `evals/run-benchmark.ts`): Secret-redacted JSONL traces, OTLP-compatible span export, `/trace` command, and reproducible 7-scenario benchmark (`npm run eval`).
+5. **Native Alibaba Bailian (`dashscope`) Provider & TUI Fixes**: Added `dashscope` OpenAI-compatible provider (`qwen-plus`, `qwen3-coder-plus`, `qwen-max`, `qwen-turbo`), fixed double-slash autocomplete (`//help`), and fixed `Box` → `SelectList` focus forwarding in the permission approval dialog.
 
-[MIT](./LICENSE)
+---
+
+## Acknowledgements & License
+
+- Evolved from [helsome/tinycode](https://github.com/helsome/tinycode) (MIT) and built on [Pi](https://github.com/earendil-works/pi) (`pi-agent-core`, `pi-ai`, `pi-tui`).
+- Licensed under the [MIT License](./LICENSE).

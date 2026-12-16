@@ -74,6 +74,8 @@ async function main(): Promise<number> {
       skills: harness.skills,
       mcp: harness.mcp,
       subAgents: harness.subAgents,
+      telemetry: harness.telemetry,
+      checkpoints: harness.resilience.checkpoints,
       projectRoot: cwd,
       onboarding: onboardingNotice,
     });

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import path from "node:path";
 import { classifyCommand } from "../src/permissions/classifier.js";
 import { evaluateRules, resolveToolPath } from "../src/permissions/rules.js";
 import { PermissionManager } from "../src/permissions/manager.js";
@@ -41,7 +42,7 @@ describe("path rules", () => {
     expect(resolveToolPath(root, undefined).insideProject).toBe(true);
     expect(resolveToolPath(root, "../sibling").insideProject).toBe(false);
     expect(resolveToolPath(root, "/etc/hosts").insideProject).toBe(false);
-    expect(resolveToolPath(root, "src/../src/a.ts").absolute).toBe("/proj/root/src/a.ts");
+    expect(resolveToolPath(root, "src/../src/a.ts").absolute).toBe(path.resolve(root, "src/a.ts"));
   });
 });
 

@@ -5,6 +5,8 @@ import type { SessionManager } from "../session/manager.js";
 import type { SkillRegistry } from "../skills/registry.js";
 import type { SubAgentManager } from "../agents/manager.js";
 import type { TinyCodeRuntime } from "../agent/runtime.js";
+import type { FileCheckpointManager } from "../resilience/index.js";
+import type { TraceCollector } from "../telemetry/index.js";
 
 /**
  * Everything a slash command may touch. Implemented by the TUI app so the
@@ -18,6 +20,8 @@ export interface SlashContext {
   skills: SkillRegistry;
   mcp: McpManager | undefined;
   subAgents: SubAgentManager | undefined;
+  telemetry?: TraceCollector;
+  checkpoints?: FileCheckpointManager;
   projectRoot: string;
   /** Replace the live conversation with another session's history. */
   loadSession(id: string): Promise<string[]>;
@@ -36,14 +40,17 @@ const HELP_LINES = [
   "/mcp             show MCP server status",
   "/agents          show sub-agent status",
   "/compact         summarize older turns to free context",
+  "/undo [list]     revert the last agent file edit/write (or list checkpoints)",
+  "/trace           show latest run trace and resilience metrics",
   "/status          show harness status",
-  "/exit            quit TinyCode",
+  "/exit            quit KiteCode",
 ];
 
 /** Execute one `/command`; returns transcript lines to display. */
 export async function executeSlashCommand(rawInput: string, ctx: SlashContext): Promise<string[]> {
   const trimmed = rawInput.trim();
-  const [command, ...rest] = trimmed.split(/\s+/);
+  const [rawCommand, ...rest] = trimmed.split(/\s+/);
+  const command = (rawCommand ?? "").replace(/^\/+/, "/");
   const argument = rest.join(" ");
 
   switch ((command ?? "").toLowerCase()) {
@@ -135,6 +142,17 @@ export async function executeSlashCommand(rawInput: string, ctx: SlashContext): 
     }
     case "/compact":
       return [await ctx.runtime.compactNow()];
+    case "/undo": {
+      if (!ctx.checkpoints) return ["Checkpoints are not enabled in this session."];
+      if (argument.toLowerCase() === "list") return ctx.checkpoints.formatList();
+      const res = ctx.checkpoints.undoLast();
+      if (!res.undone) return [res.reason];
+      return [
+        `Undid #${res.checkpoint.id} [${res.checkpoint.toolName}] ${res.checkpoint.relativePath} (${res.action}). Remaining checkpoints: ${res.remaining}.`,
+      ];
+    }
+    case "/trace":
+      return ctx.telemetry ? ctx.telemetry.formatSummary() : ["Telemetry is not enabled in this session."];
     case "/status": {
       const agentState = ctx.runtime.agent.state;
       const estimated = ctx.runtime.options.contextManager.estimate(agentState.messages);
